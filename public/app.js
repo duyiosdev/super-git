@@ -536,7 +536,7 @@ function wcPane() {
       btn(S.busy.gen ? 'Writing…' : 'Generate', genMsg, { icon: 'spark', disabled: S.busy.gen || (!sg.length && !us.length), title: 'Let Claude (Haiku) write the commit message from your changes (staged, or all changes if nothing is staged)' }),
       btn(S.status?.branch ? 'Commit to ' + S.status.branch : 'Commit', () => doCommit(false), { cls: 'pri', icon: 'check', disabled: !sg.length })))];
 }
-// Claude Haiku (medium effort) writes a commit message from staged changes, or all changes when nothing is staged
+// Claude Haiku (low effort, no MCP/tools: ~6s) writes a commit message from staged changes, or all changes when nothing is staged
 const genMsg = guard(async () => {
   const p = S.cur, sg = stagedOf(S.status), staged = sg.length > 0, fs = (staged ? sg : unstagedOf(S.status)).slice(0, 25);
   S.busy.gen = true; renderDetail();
@@ -545,7 +545,7 @@ const genMsg = guard(async () => {
     if (diff.length > 40000) diff = diff.slice(0, 40000) + '\n… (diff truncated)';
     const prompt = 'Write a git commit message for the diff below. Use a concise imperative summary line (max 72 chars), then a blank line and a short bullet list only if the change needs it. Match the language and conventions of recent commits if obvious. Output ONLY the commit message, no quotes or code fences.\n\n' + diff;
     let text = '', err = '';
-    await stream('/api/claude', { path: p, prompt, model: 'haiku', effort: 'medium' }, ev => {
+    await stream('/api/claude', { path: p, prompt, model: 'haiku', effort: 'low', noTools: true }, ev => {
       if (ev.type === 'text') text += ev.text; else if (ev.type === 'error') err = ev.message;
     });
     if (!text.trim()) throw new Error(err || 'Claude returned no message');
