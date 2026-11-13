@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Super Git</title><link rel="stylesheet" href="style.css">
+<script>try { if (localStorage.theme === 'light') document.documentElement.classList.add('light'); } catch {}</script>
+</head>
+<body>
+<div id="app">
+  <aside id="side" aria-label="Repositories">
+    <div class="brand"><span class="logo" data-i="branch"></span><b>Super Git</b></div>
+    <label class="search" data-i="search"><input id="q" type="search" placeholder="Search repositories" aria-label="Search repositories" autocomplete="off"><kbd>Ctrl K</kbd></label>
+    <nav id="side-list"></nav>
+  </aside>
+  <div class="rz rz-v" id="rz-side" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" tabindex="0"></div>
+  <main id="main">
+    <header id="toolbar"></header>
+    <section id="listpane" aria-label="Commits">
+      <div class="listhead">
+        <label class="search" data-i="search"><input id="cq" type="search" placeholder="Filter commits: message, author, hash, ref" aria-label="Filter commits" autocomplete="off"><kbd>Ctrl F</kbd></label>
+        <span id="lcount" class="dim"></span>
+      </div>
+      <div id="list"></div>
+    </section>
+    <div class="rz rz-h" id="rz-list" role="separator" aria-orientation="horizontal" aria-label="Resize detail panel" tabindex="0"></div>
+    <section id="detail" aria-label="Details">
+      <div id="files"></div>
+      <div class="rz rz-v" id="rz-files" role="separator" aria-orientation="vertical" aria-label="Resize file list" tabindex="0"></div>
+      <div id="diffpane"></div>
+    </section>
+    <section id="logpane"><button id="loghead" aria-controls="logstrip"></button><div id="logstrip" role="log"></div></section>
+  </main>
+  <aside id="claude" aria-label="Claude assistant"></aside>
+</div>
+<div id="pop" hidden></div>
+<div id="toasts" aria-live="polite"></div>
+<script type="module" src="app.js"></script>
+</body></html>
