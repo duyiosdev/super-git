@@ -59,6 +59,12 @@ const ICONS = {
   lock: 'R 3 11 18 11 2|M7 11V7a5 5 0 0 1 10 0v4', commit: 'C 12 12 3|M3 12h6|M15 12h6',
   download: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4|m7 10 5 5 5-5|M12 15V3', alert: 'C 12 12 10|M12 8v4|M12 16h.01',
   copy: 'R 8 8 14 14 2|M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2', info: 'C 12 12 10|M12 16v-4|M12 8h.01',
+  tag: 'M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z|C 7.5 7.5 1',
+  link: 'M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71|M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71',
+  open: 'm6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2',
+  cherry: 'C 7 17 4|C 17 17 4|M7 13c0-5 3-9 9-11|M17 13c-1-4-1-7-1-11',
+  reset: 'M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8|M3 3v5h5', trash: 'M3 6h18|M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6|M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2',
+  eyeoff: 'M9.88 9.88a3 3 0 1 0 4.24 4.24|M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68|M6.61 6.61A13.53 13.53 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61|M2 2l20 20',
 };
 function icon(n, cls = '') {
   const s = document.createElementNS(NS, 'svg');
@@ -110,7 +116,7 @@ const guard = fn => async (...a) => { try { await fn(...a); } catch (e) { toast(
 // ---------- state + persisted layout ----------
 const S = { cfg: { favorites: [], auto: {}, presets: [] }, repos: [], remote: [], remoteErrors: [], remoteRefreshing: false, scanning: false,
   auto: {}, filter: '', cur: null, status: null, branches: null, log: [], sel: 'wc', file: null, diff: '', msg: '', claudeOpen: false,
-  sessions: {}, claude: { msgs: [], running: false, edit: false, prompt: '' }, cq: '', more: false, view: null, busy: {}, loading: false };
+  sessions: {}, claude: { msgs: [], running: false, edit: false, prompt: '' }, cq: '', more: false, view: null, busy: {}, loading: false, msel: new Set(), anchor: null };
 const UI = Object.assign({ side: 288, detail: 340, files: 360, log: false, collapsed: {} }, (() => { try { return JSON.parse(localStorage.getItem('mgc.ui')) || {}; } catch { return {}; } })());
 const saveUI = () => { try { localStorage.setItem('mgc.ui', JSON.stringify(UI)); } catch {} };
 const LIM = { side: [200, 560], detail: [140, 1200], files: [220, 800] }, DEF = { side: 288, detail: 340, files: 360 };
@@ -140,7 +146,18 @@ function suffix(r) {
 function repoRow(r, o) {
   const paths = o.paths || (o.path ? [o.path] : []), st = (o.path && S.auto[o.path]) || {}, fav = !!o.fav && favSet().has(lc(o.fav));
   const auto = S.cfg.auto?.[o.path] || {};
-  return h('div', { class: 'repo' + (paths.some(p => same(p, S.cur)) ? ' sel' : '') + (o.dim ? ' dim' : ''), title: o.tip, role: 'listitem', ...(o.path ? press(() => openRepo(o.path)) : {}) },
+  const ctx = e => menu(e, (o.owner ? o.owner + '/' : '') + r.name, [
+    o.path && { icon: 'open', label: 'Open', fn: () => openRepo(o.path) },
+    o.path && { icon: 'folder', label: 'Show in Explorer', fn: reveal(o.path) },
+    o.path && { icon: 'copy', label: 'Copy path', fn: copyText(o.path) },
+    o.clone && { icon: 'download', label: 'Clone into ' + destFor(r.name), fn: () => cloneRepo(r) },
+    '-',
+    (r.cloneUrl || r.remoteUrl) && { icon: 'link', label: 'Copy remote URL', fn: copyText(r.cloneUrl || r.remoteUrl) },
+    r.webUrl && { icon: 'link', label: 'Open on web', fn: () => window.open(r.webUrl, '_blank', 'noopener') },
+    '-',
+    o.path && paths.length === 1 && { icon: 'clock', label: 'Auto fetch/pull…', fn: () => autoPop(r.name, o.path, e.target.closest('.repo')) },
+    o.fav && { icon: 'star', label: fav ? 'Remove from favorites' : 'Add to favorites', fn: () => toggleFav(o.fav) }]);
+  return h('div', { class: 'repo' + (paths.some(p => same(p, S.cur)) ? ' sel' : '') + (o.dim ? ' dim' : ''), title: o.tip, role: 'listitem', oncontextmenu: ctx, ...(o.path ? press(() => openRepo(o.path)) : {}) },
     icon(o.ico || 'folder', 'ri'),
     h('span', { class: 'nm' }, o.owner ? h('span', { class: 'own' }, o.owner + '/') : null, r.name, o.suffix ? h('span', { class: 'sfx' }, o.suffix) : null),
     st.ahead ? h('span', { class: 'pill up', title: st.ahead + ' commit(s) to push' }, '↑' + st.ahead) : null,
@@ -186,7 +203,8 @@ function renderSide() {
   put($('#side-list'),
     sec('fav', 'Favorites', favs.length, favs.length ? favs : srow(f ? 'No matches' : 'Star a repository to pin it here')),
     sec('local', 'Local', locals.length, [S.scanning ? srow('Scanning drives…', '', spin()) : null, locals.length ? locals : S.scanning ? null : srow(none)],
-      ib('refresh', 'Rescan local repositories', rescan, S.scanning ? 'spinning' : '')),
+      [ib('open', 'Open local repository…', e => openLocalPop(e.currentTarget)), ib('download', 'Clone from URL…', e => cloneUrlPop(e.currentTarget)),
+        ib('refresh', 'Rescan local repositories', rescan, S.scanning ? 'spinning' : '')]),
     remSec('gh', 'GitHub', 'github'), remSec('bb', 'Bitbucket', 'bitbucket'));
 }
 const rescan = guard(async () => { await api('POST', '/api/repos/scan'); toast('Scanning for repositories…', 'info'); await loadRepos(); });
@@ -199,12 +217,61 @@ const toggleFav = guard(async e => {
   if (n === favSeq) { S.cfg = r; renderSide(); }
 });
 function openPop(anchor, ...kids) {
-  const pop = $('#pop'), b = anchor.getBoundingClientRect(); put(pop, kids); pop.hidden = false;
+  const pop = $('#pop'), b = anchor.getBoundingClientRect(); put(pop, kids); pop.classList.remove('ctx'); pop.hidden = false;
   pop.style.left = Math.max(8, Math.min(b.left, innerWidth - pop.offsetWidth - 8)) + 'px';
   pop.style.top = Math.max(8, Math.min(b.bottom + 4, innerHeight - pop.offsetHeight - 8)) + 'px';
   pop.querySelector('input,button')?.focus();
 }
-const closePop = () => { $('#pop').hidden = true; };
+const closePop = () => { $('#pop').hidden = true; $('#pop').classList.remove('ctx'); };
+// right-click menu: items are {icon,label,fn,danger,disabled} or '-' (separator); falsy items are skipped
+function menu(e, title, items) {
+  e.preventDefault(); e.stopPropagation();
+  const list = items.filter(Boolean).filter((x, i, a) => x !== '-' || (i > 0 && a[i - 1] !== '-' && i < a.length - 1));
+  const pop = $('#pop');
+  put(pop, title ? h('div', { class: 'pop-t', title }, title) : null, list.map(it => it === '-' ? h('div', { class: 'menu-sep', role: 'separator' })
+    : h('button', { class: 'mi' + (it.danger ? ' danger' : ''), role: 'menuitem', disabled: !!it.disabled, onclick: () => { closePop(); it.fn(); } }, icon(it.icon || 'chevR'), h('span', {}, it.label))));
+  pop.classList.add('ctx'); pop.hidden = false;
+  pop.style.left = Math.max(8, Math.min(e.clientX, innerWidth - pop.offsetWidth - 8)) + 'px';
+  pop.style.top = Math.max(8, Math.min(e.clientY, innerHeight - pop.offsetHeight - 8)) + 'px';
+  pop.querySelector('.mi:not(:disabled)')?.focus();
+}
+const copyText = t => () => navigator.clipboard.writeText(t).then(() => toast('Copied to clipboard'), e => toast(e.message, 'err'));
+const reveal = (p, file) => guard(() => api('POST', '/api/reveal', { path: p, file }));
+const ask = (msg, fn) => () => { if (confirm(msg)) fn(); };
+const pickFolder = async (title, start) => (await api('POST', '/api/pick-folder', { title, start })).path;
+const urlName = u => String(u).replace(/[?#].*$/, '').replace(/[\\/]+$/, '').split(/[\\/:]/).pop().replace(/\.git$/i, '');
+const destFor = n => (S.cfg.cloneRoot || 'E:\\Workspaces').replace(/[\\/]+$/, '') + '\\' + n;
+function openLocalPop(anchor) {
+  const inp = h('input', { type: 'text', class: 'txt', placeholder: 'D:\\path\\to\\repo', 'aria-label': 'Repository folder' });
+  const go = guard(async () => {
+    const p = inp.value.trim().replace(/^"|"$/g, ''); if (!p) throw new Error('Enter or browse to a folder');
+    const r = await api('POST', '/api/repos/add', { path: p }); closePop(); await loadRepos(); openRepo(r.path); toast('Opened ' + r.name);
+  });
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+  openPop(anchor, h('div', { class: 'pop-t' }, 'Open local repository'), h('div', { class: 'pop-row' }, inp,
+    btn('Browse…', guard(async () => { const p = await pickFolder('Select a git repository folder'); if (p) { inp.value = p; go(); } }))),
+    h('div', { class: 'hint' }, 'The folder must contain a .git directory. It stays in the Local list.'),
+    h('div', { class: 'cb-row' }, h('span', { class: 'sp' }), btn('Cancel', closePop), btn('Open', go, { cls: 'pri', icon: 'open' })));
+}
+function cloneUrlPop(anchor) {
+  let touched = false;
+  const url = h('input', { type: 'text', class: 'txt', placeholder: 'https://github.com/owner/repo.git', 'aria-label': 'Repository URL' });
+  const dest = h('input', { type: 'text', class: 'txt', 'aria-label': 'Destination folder', value: destFor('') });
+  url.addEventListener('input', () => { if (!touched) dest.value = destFor(urlName(url.value)); });
+  dest.addEventListener('input', () => touched = true);
+  const go = () => {
+    const u = url.value.trim(), d = dest.value.trim();
+    if (!u || !urlName(u)) return toast('Enter a repository URL', 'err');
+    closePop(); cloneFrom(u, d, urlName(u));
+  };
+  [url, dest].forEach(i => i.addEventListener('keydown', e => { if (e.key === 'Enter') go(); }));
+  openPop(anchor, h('div', { class: 'pop-t' }, 'Clone repository'), h('label', { class: 'fld' }, 'URL', url),
+    h('label', { class: 'fld' }, 'Into folder', h('div', { class: 'pop-row' }, dest, btn('Browse…', guard(async () => {
+      const p = await pickFolder('Select the parent folder for the clone', S.cfg.cloneRoot); if (p) { dest.value = p.replace(/[\\/]+$/, '') + '\\' + (urlName(url.value) || ''); touched = true; }
+    })))),
+    h('div', { class: 'hint' }, 'Uses your saved Git credentials. The repo opens when the clone finishes.'),
+    h('div', { class: 'cb-row' }, h('span', { class: 'sp' }), btn('Cancel', closePop), btn('Clone', go, { cls: 'pri', icon: 'download' })));
+}
 function clonesMenu(r, paths, anchor) {
   openPop(anchor, h('div', { class: 'pop-t' }, r.name + ' · ' + paths.length + ' local clones'), paths.map(p => {
     const l = S.repos.find(x => same(x.path, p)), br = branchOf(p);
@@ -221,17 +288,22 @@ function autoPop(name, path, anchor) {
       S.cfg = await api('PUT', '/api/config', { auto: { ...S.cfg.auto, [path]: v } }); closePop(); toast('Auto settings saved for ' + name); renderSide();
     }), { cls: 'pri' })));
 }
-const cloneRepo = guard(async r => {
-  const dest = (S.cfg.cloneRoot || 'E:\\Workspaces').replace(/[\\/]+$/, '') + '\\' + r.name;
-  toast('Cloning ' + r.name + '…', 'info'); logLine('$ git clone ' + r.cloneUrl + ' ' + dest, 'cmd');
-  let code = -1;
-  await stream('/api/clone', { cloneUrl: r.cloneUrl, dest }, ev => {
-    if (ev.type === 'out' || ev.type === 'err') logLine(ev.text.replace(/\r/g, '\n').trim(), 'dim');
-    else if (ev.type === 'error') logLine('Clone error: ' + ev.message, 'err');
-    else if (ev.type === 'done') code = ev.code;
-  });
-  code === 0 ? toast('Cloned ' + r.name + ' into ' + dest) : toast('Clone of ' + r.name + ' failed, see Output', 'err');
+const cloneRepo = r => cloneFrom(r.cloneUrl, destFor(r.name), r.name);
+const cloneFrom = guard(async (cloneUrl, dest, name) => {
+  toast('Cloning ' + name + '…', 'info'); logLine('$ git clone ' + cloneUrl + ' ' + dest, 'cmd');
+  let code = -1, last = '';
+  S.busy.clone = true; renderLogHead();
+  try {
+    await stream('/api/clone', { cloneUrl, dest }, ev => {
+      if (ev.type === 'out' || ev.type === 'err') { const t = ev.text.replace(/\r/g, '\n').trim(); if (t) { logLine(t, 'dim'); last = t.split('\n').pop(); } }
+      else if (ev.type === 'error') { last = ev.message; logLine('Clone error: ' + ev.message, 'err'); }
+      else if (ev.type === 'done') code = ev.code;
+    });
+  } finally { S.busy.clone = false; renderLogHead(); }
+  if (code !== 0) throw new Error('Clone of ' + name + ' failed' + (last ? ': ' + last : ''));
+  toast('Cloned ' + name + ' into ' + dest);
   await loadRepos(); await loadRemote();
+  const l = S.repos.find(r => same(r.path, dest)); if (l) openRepo(l.path);
 });
 
 // ---------- toolbar ----------
@@ -302,10 +374,11 @@ function renderList() {
   if (!S.cur) return put(el, empty('folder', 'No repository selected', 'Pick a repository from the sidebar, or press Ctrl+K to search.'));
   if (S.loading && !S.log.length) return put(el, loading('Loading history…'));
   const g = layout(S.log), n = (S.status?.files || []).length, locals = new Set((S.branches?.local || []).map(b => b.name));
-  const wc = h('div', { class: 'row' + (S.sel === 'wc' ? ' sel' : ''), onclick: () => select('wc') },
+  const wc = h('div', { class: 'row' + (S.sel === 'wc' ? ' sel' : ''), onclick: () => select('wc'), oncontextmenu: wcMenu },
     h('span', { class: 'wcg', style: `width:${g.width}px` }, icon('commit')),
     h('span', { class: 'sub' }, h('b', {}, 'Working copy'), h('span', { class: 'pill' + (n ? ' warn' : '') }, n ? n + ' change' + (n === 1 ? '' : 's') : 'clean')));
-  put(el, wc, g.rows.filter(r => matchC(r.c)).map(r => h('div', { class: 'row' + (S.sel === r.c.hash ? ' sel' : ''), 'data-h': r.c.hash, onclick: () => select(r.c.hash) },
+  put(el, wc, g.rows.filter(r => matchC(r.c)).map(r => h('div', { class: 'row' + (S.sel === r.c.hash ? ' sel' : ''), 'data-h': r.c.hash, onclick: () => select(r.c.hash),
+    oncontextmenu: e => { if (S.sel !== r.c.hash) select(r.c.hash); commitMenu(e, r.c); } },
     rowSvg(r, g.width),
     h('span', { class: 'sub' }, r.c.refs.map(x => refPill(x, locals)), h('span', { class: 'subj', title: r.c.subject }, r.c.subject)),
     h('span', { class: 'au', title: r.c.author + ' <' + r.c.email + '>' }, avatar(r.c.author), h('span', {}, r.c.author)),
@@ -313,6 +386,59 @@ function renderList() {
     h('span', { class: 'dt', title: fullDate(r.c.date) }, rel(r.c.date)))),
     S.more ? h('div', { class: 'more' }, btn('Load older commits', guard(loadMore))) : null,
     S.log.length && !g.rows.some(r => matchC(r.c)) ? empty('search', 'No matching commits', 'Try another filter.') : null);
+}
+// POST a git action for the current repo, toast, refresh
+const gitAct = (url, body, msg) => guard(async () => { await api('POST', '/api/git/' + url, { path: S.cur, ...body }); toast(msg); await refresh(); });
+function commitMenu(e, c) {
+  const cur = S.branches?.current, sh = c.hash.slice(0, 7), on = cur || 'HEAD';
+  const locals = new Set((S.branches?.local || []).map(b => b.name));
+  const brs = c.refs.map(x => x.replace(/^HEAD -> /, '')).filter(x => locals.has(x) && x !== cur);
+  const dirty = (S.status?.files || []).length > 0;
+  menu(e, sh + ' · ' + c.subject, [
+    ...brs.map(b => ({ icon: 'branch', label: 'Checkout ' + b, fn: gitAct('checkout', { branch: b }, 'Switched to ' + b) })),
+    { icon: 'commit', label: 'Checkout this commit (detached HEAD)', fn: ask('Check out ' + sh + ' as a detached HEAD?', gitAct('checkout-commit', { hash: c.hash }, 'HEAD detached at ' + sh)) },
+    { icon: 'branch', label: 'New branch here…', fn: guard(async () => {
+      const n = prompt('Name of the new branch at ' + sh); if (!n) return;
+      await api('POST', '/api/git/branch/create', { path: S.cur, name: n.trim(), from: c.hash });
+      if (confirm('Branch ' + n + ' created. Check it out now?')) await api('POST', '/api/git/checkout', { path: S.cur, branch: n.trim() });
+      toast('Branch ' + n + ' created'); await refresh();
+    }) },
+    { icon: 'tag', label: 'New tag here…', fn: guard(async () => { const n = prompt('Tag name for ' + sh); if (n) await gitAct('tag', { name: n.trim(), hash: c.hash }, 'Tagged ' + sh + ' as ' + n)(); }) },
+    '-',
+    { icon: 'cherry', label: 'Cherry-pick onto ' + on, disabled: c.parents.length > 1, fn: ask('Cherry-pick ' + sh + ' onto ' + on + '?', gitAct('cherry-pick', { hash: c.hash }, 'Cherry-picked ' + sh)) },
+    { icon: 'undo', label: 'Revert this commit', disabled: c.parents.length > 1, fn: ask('Create a new commit that reverts ' + sh + '?', gitAct('revert', { hash: c.hash }, 'Reverted ' + sh)) },
+    '-',
+    { icon: 'reset', label: 'Reset ' + on + ' to here: soft (keep changes staged)', fn: ask('Soft reset ' + on + ' to ' + sh + '?', gitAct('reset', { hash: c.hash, mode: 'soft' }, 'Soft reset to ' + sh)) },
+    { icon: 'reset', label: 'Reset ' + on + ' to here: mixed (keep changes unstaged)', fn: ask('Mixed reset ' + on + ' to ' + sh + '?', gitAct('reset', { hash: c.hash, mode: 'mixed' }, 'Mixed reset to ' + sh)) },
+    { icon: 'alert', label: 'Reset ' + on + ' to here: hard (discard all changes)', danger: true,
+      fn: ask('HARD reset ' + on + ' to ' + sh + '?\n\nAll uncommitted changes' + (dirty ? ' (you have some)' : '') + ' and commits after it on this branch will be lost.', gitAct('reset', { hash: c.hash, mode: 'hard' }, 'Hard reset to ' + sh)) },
+    '-',
+    ...brs.map(b => ({ icon: 'trash', label: 'Delete branch ' + b, danger: true, fn: ask('Delete local branch ' + b + '?', guard(async () => {
+      try { await api('POST', '/api/git/branch/delete', { path: S.cur, name: b }); }
+      catch (err) { if (!/not fully merged/i.test(err.message) || !confirm(b + ' is not fully merged. Delete anyway?')) throw err; await api('POST', '/api/git/branch/delete', { path: S.cur, name: b, force: true }); }
+      toast('Deleted branch ' + b); await refresh();
+    })) })),
+    '-',
+    { icon: 'copy', label: 'Copy hash', fn: copyText(c.hash) },
+    { icon: 'copy', label: 'Copy short hash', fn: copyText(sh) },
+    { icon: 'copy', label: 'Copy message', fn: copyText(c.subject) },
+    '-',
+    { icon: 'spark', label: 'Explain with Claude', fn: guard(async () => {
+      await select(c.hash); if (!S.claudeOpen) toggleClaude();
+      const p = (S.cfg.presets || []).find(x => /explain/i.test(x.name));
+      S.claude.prompt = (p ? p.prompt : 'Explain this commit.') + '\n\n' + await commitText(); await runClaude(false);
+    }) }]);
+}
+function wcMenu(e) {
+  const sg = stagedOf(S.status), us = unstagedOf(S.status);
+  menu(e, 'Working copy', [
+    { icon: 'plus', label: 'Stage all changes', disabled: !us.length, fn: fileAct('stage', us.map(f => f.path)) },
+    { icon: 'minus', label: 'Unstage all', disabled: !sg.length, fn: fileAct('unstage', sg.map(f => f.path)) },
+    { icon: 'stash', label: 'Stash all changes', disabled: !sg.length && !us.length, fn: gitAct('stash/push', {}, 'Changes stashed') },
+    '-',
+    { icon: 'trash', label: 'Discard all unstaged changes…', danger: true, disabled: !us.length, fn: discard(us.map(f => f.path)) },
+    '-',
+    { icon: 'folder', label: 'Show in Explorer', fn: reveal(S.cur) }]);
 }
 async function loadMore() {
   const p = S.cur, more = await api('GET', '/api/git/log?' + q({ path: p, skip: S.log.length, limit: 200, all: 1 }));
@@ -324,7 +450,7 @@ const ST = { A: 'Added', M: 'Modified', D: 'Deleted', R: 'Renamed', C: 'Copied',
 const stagedOf = s => (s?.files || []).filter(f => f.x !== ' ' && f.x !== '?' && f.x !== '.');
 const unstagedOf = s => (s?.files || []).filter(f => (f.y !== ' ' && f.y !== '.') || f.x === '?');
 async function select(sel) {
-  S.sel = sel; S.file = null; S.diff = ''; S.detail = null; S.view = null;
+  S.sel = sel; S.file = null; S.diff = ''; S.detail = null; S.view = null; S.msel = new Set();
   renderList(); renderDetail();
   if (sel !== 'wc') { const d = await api('GET', '/api/git/commit?' + q({ path: S.cur, hash: sel })).catch(e => (toast(e.message, 'err'), null)); if (S.sel !== sel) return; S.detail = d; }
   renderDetail();
@@ -343,10 +469,44 @@ const showView = guard(async (type, file) => {
   if (p !== S.cur) return;
   S.view = { type, file, data }; if (!S.file || S.file.replace(/#s$/, '') !== file) S.file = file; renderDetail();
 });
-const fileAct = (act, files) => guard(async () => { await api('POST', '/api/git/' + act, { path: S.cur, files }); S.diff = ''; S.file = null; await refresh(); });
-function fileRow(path, st, staged, acts) {
-  const id = path + (staged ? '#s' : ''), i = path.lastIndexOf('/'), c = { '?': 'A', T: 'M', C: 'R' }[st] || st;
-  return h('div', { class: 'file' + (S.file === id ? ' sel' : ''), title: path + ' · ' + (ST[st] || st), ...press(() => showDiff(path, staged).catch(e => toast(e.message, 'err'))) },
+const fileAct = (act, files) => guard(async () => { await api('POST', '/api/git/' + act, { path: S.cur, files }); S.diff = ''; S.file = null; S.msel = new Set(); await refresh(); });
+const discard = files => ask((files.length === 1 ? 'Discard changes to ' + files[0] : 'Discard changes to ' + files.length + ' files') + '?\n\nThis cannot be undone.', fileAct('discard', files));
+// click = select + diff, Ctrl+click = toggle, Shift+click = range within the same group
+function clickFile(e, id, group, path, staged) {
+  if (e.ctrlKey || e.metaKey) { S.msel.has(id) ? S.msel.delete(id) : S.msel.add(id); S.anchor = id; return renderDetail(); }
+  if (e.shiftKey && group.includes(S.anchor)) {
+    const [a, b] = [group.indexOf(S.anchor), group.indexOf(id)].sort((x, y) => x - y);
+    S.msel = new Set(group.slice(a, b + 1)); return renderDetail();
+  }
+  S.msel = new Set([id]); S.anchor = id;
+  showDiff(path, staged).catch(err => toast(err.message, 'err'));
+}
+function fileMenu(e, files, kind) {
+  const one = files.length === 1, f = files[0], full = p => S.cur.replace(/[\\/]+$/, '') + '\\' + p.replace(/\//g, '\\');
+  const untracked = kind === 'changes' && one && unstagedOf(S.status).find(x => x.path === f)?.x === '?';
+  menu(e, one ? f : files.length + ' files selected', [
+    kind === 'changes' && { icon: 'plus', label: 'Stage' + (one ? '' : ' ' + files.length + ' files'), fn: fileAct('stage', files) },
+    kind === 'staged' && { icon: 'minus', label: 'Unstage' + (one ? '' : ' ' + files.length + ' files'), fn: fileAct('unstage', files) },
+    kind === 'changes' && { icon: 'trash', label: 'Discard changes…', danger: true, fn: discard(files) },
+    '-',
+    kind === 'changes' && { icon: 'eyeoff', label: 'Add to .gitignore', fn: fileAct('ignore', files) },
+    '-',
+    one && { icon: 'folder', label: 'Show in Explorer', fn: reveal(S.cur, f) },
+    { icon: 'copy', label: one ? 'Copy path' : 'Copy paths', fn: copyText(files.join('\n')) },
+    { icon: 'copy', label: one ? 'Copy full path' : 'Copy full paths', fn: copyText(files.map(full).join('\n')) },
+    '-',
+    one && !untracked && { icon: 'history', label: 'File history', fn: () => showView('history', f) },
+    one && !untracked && { icon: 'blame', label: kind === 'commit' ? 'Blame at this commit' : 'Blame', fn: () => showView('blame', f) }]);
+}
+function fileRow(path, st, staged, acts, group = [], kind = 'commit') {
+  const id = path + (staged ? '#s' : ''), i = path.lastIndexOf('/'), c = { '?': 'A', T: 'M', C: 'R' }[st] || st, sel = S.file === id || S.msel.has(id);
+  const ctx = e => {
+    if (!S.msel.has(id)) { S.msel = new Set([id]); S.anchor = id; renderDetail(); }
+    fileMenu(e, [...S.msel].filter(x => x.endsWith('#s') === staged).map(x => x.replace(/#s$/, '')), kind);
+  };
+  return h('div', { class: 'file' + (sel ? ' sel' : '') + (S.msel.has(id) && S.msel.size > 1 ? ' multi' : ''), title: path + ' · ' + (ST[st] || st), tabindex: 0, role: 'option', 'aria-selected': String(sel),
+      onclick: e => clickFile(e, id, group, path, staged), oncontextmenu: ctx,
+      onkeydown: e => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); clickFile(e, id, group, path, staged); } } },
     h('span', { class: 'st st-' + c, 'aria-label': ST[st] || st }, st), h('span', { class: 'fn' }, path.slice(i + 1)), h('span', { class: 'fd' }, i > 0 ? path.slice(0, i) : ''), h('span', { class: 'acts' }, acts));
 }
 let doCommit = () => {};
@@ -357,15 +517,21 @@ function wcPane() {
     if (!S.msg.trim() && !amend) throw new Error('Enter a commit message first');
     await api('POST', '/api/git/commit', { path: S.cur, message: S.msg, amend }); S.msg = ''; toast(amend ? 'Last commit amended' : 'Committed'); await refresh();
   })();
-  const head = (t, n, b) => h('div', { class: 'grp-h' }, h('span', {}, t), h('span', { class: 'count' }, n), h('span', { class: 'sp' }), b);
-  return [h('div', { class: 'scroll' },
+  const head = (t, n, ...b) => h('div', { class: 'grp-h' }, h('span', {}, t), h('span', { class: 'count' }, n), h('span', { class: 'sp' }), b);
+  const gs = sg.map(f => f.path + '#s'), gu = us.map(f => f.path), valid = new Set([...gs, ...gu]);
+  S.msel = new Set([...S.msel].filter(x => valid.has(x)));
+  const pick = (ids, staged) => ids.filter(x => S.msel.has(x)).map(x => x.replace(/#s$/, '')), selS = pick(gs), selU = pick(gu);
+  return [h('div', { class: 'scroll', role: 'listbox', 'aria-multiselectable': 'true' },
     !S.status ? loading('Loading status…') : !sg.length && !us.length ? empty('check', 'Working tree clean', 'No local changes to commit.') : [
-      head('Staged', sg.length, sg.length ? btn('Unstage all', fileAct('unstage', sg.map(f => f.path)), { cls: 'xs' }) : null),
-      sg.map(f => fileRow(f.path, f.x, true, ib('minus', 'Unstage', fileAct('unstage', [f.path])))),
-      head('Changes', us.length, us.length ? btn('Stage all', fileAct('stage', us.map(f => f.path)), { cls: 'xs' }) : null),
+      head('Staged', sg.length, sg.length ? btn(selS.length > 1 ? 'Unstage ' + selS.length : 'Unstage all', fileAct('unstage', selS.length > 1 ? selS : sg.map(f => f.path)), { cls: 'xs' }) : null),
+      sg.map(f => fileRow(f.path, f.x, true, ib('minus', 'Unstage', fileAct('unstage', [f.path])), gs, 'staged')),
+      head('Changes', us.length,
+        us.length ? btn(selU.length > 1 ? 'Discard ' + selU.length : 'Discard all', discard(selU.length > 1 ? selU : us.map(f => f.path)), { cls: 'xs danger', title: 'Discard unstaged changes (cannot be undone)' }) : null,
+        us.length ? btn(selU.length > 1 ? 'Stage ' + selU.length : 'Stage all', fileAct('stage', selU.length > 1 ? selU : us.map(f => f.path)), { cls: 'xs' }) : null),
       us.map(f => fileRow(f.path, f.x === '?' ? '?' : f.y, false, [
-        ib('undo', 'Discard changes', () => { if (confirm('Discard changes to ' + f.path + '? This cannot be undone.')) fileAct('discard', [f.path])(); }),
-        ib('plus', 'Stage', fileAct('stage', [f.path]))]))]),
+        ib('undo', 'Discard changes', discard([f.path])),
+        ib('plus', 'Stage', fileAct('stage', [f.path]))], gu, 'changes')),
+      h('div', { class: 'hint pad' }, 'Ctrl/Shift+click to select several files · right-click for more')]),
     h('div', { class: 'commitbox' }, ta, h('div', { class: 'cb-row' }, h('span', { class: 'hint' }, 'Ctrl+Enter to commit'), h('span', { class: 'sp' }),
       btn('Amend', () => doCommit(true), { title: 'Amend the last commit (keeps its message if empty)' }),
       btn(S.status?.branch ? 'Commit to ' + S.status.branch : 'Commit', () => doCommit(false), { cls: 'pri', icon: 'check', disabled: !sg.length })))];
@@ -380,7 +546,7 @@ function commitPane(d) {
       parents.length ? h('div', { class: 'c-par' }, parents.length > 1 ? 'Parents' : 'Parent', parents.map(p => h('a', { class: 'hl', href: '#', onclick: e => { e.preventDefault(); selectAndKeep(p); } }, p.slice(0, 7)))) : null),
     h('div', { class: 'grp-h' }, h('span', {}, 'Changed files'), h('span', { class: 'count' }, d.files.length)),
     d.files.map(f => fileRow(f.path, f.status[0], false, f.status[0] === 'D' ? null : [
-      ib('history', 'File history', () => showView('history', f.path)), ib('blame', 'Blame at this commit', () => showView('blame', f.path))])));
+      ib('history', 'File history', () => showView('history', f.path)), ib('blame', 'Blame at this commit', () => showView('blame', f.path))], d.files.map(x => x.path), 'commit')));
 }
 function diffView(t) {
   if (t == null) return loading('Loading diff…');
@@ -505,7 +671,12 @@ document.addEventListener('mousedown', e => { if (!e.target.closest('#pop')) clo
 $('#cq').addEventListener('input', e => { S.cq = e.target.value; renderList(); });
 $('#q').addEventListener('input', e => { S.filter = e.target.value; renderSide(); });
 document.addEventListener('keydown', e => {
-  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName), pop = $('#pop');
+  if (!pop.hidden && pop.classList.contains('ctx') && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+    e.preventDefault(); const it = [...pop.querySelectorAll('.mi:not(:disabled)')], i = it.indexOf(document.activeElement);
+    it[(i + (e.key === 'ArrowDown' ? 1 : -1) + it.length) % it.length]?.focus(); return;
+  }
+  if (!pop.hidden && e.key !== 'Escape') return;
   if (e.key === 'Escape') { if (!$('#pop').hidden) closePop(); else if (S.claudeOpen) toggleClaude(); if (typing) e.target.blur(); }
   else if (e.ctrlKey && e.key === 'k') { e.preventDefault(); $('#q').focus(); $('#q').select(); }
   else if (e.ctrlKey && e.key === 'f') { e.preventDefault(); $('#cq').focus(); $('#cq').select(); }
@@ -533,7 +704,7 @@ const loadRemote = guard(async () => {
 });
 const loadAuto = guard(async () => { S.auto = { ...S.auto, ...await api('GET', '/api/auto/status') }; renderSide(); });
 async function openRepo(path) {
-  Object.assign(S, { cur: path, sel: 'wc', file: null, diff: '', log: [], status: null, branches: null, view: null, detail: null, more: false, loading: true });
+  Object.assign(S, { cur: path, sel: 'wc', file: null, diff: '', log: [], status: null, branches: null, view: null, detail: null, more: false, loading: true, msel: new Set(), anchor: null });
   renderSide(); renderToolbar(); renderList(); renderDetail(); if (S.claudeOpen) renderClaude();
   await refresh();
 }

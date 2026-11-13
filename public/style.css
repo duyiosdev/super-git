@@ -236,6 +236,21 @@ a.hl{color:var(--acc);text-decoration:none;font-family:var(--mono);cursor:pointe
 #pop input[type=number]{width:64px;padding:3px 6px}
 .menu-i{display:flex;flex-direction:column;align-items:flex-start;text-align:left;padding:6px 8px;border-radius:5px;min-width:0}
 .menu-i:hover{background:var(--bg-2)}.menu-i .sfx{margin:0;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+#pop.ctx{padding:5px;gap:1px;min-width:240px;max-width:400px}
+#pop.ctx .pop-t{font-size:11.5px;font-weight:600;color:var(--fg-3);padding:4px 8px 5px;max-width:390px}
+.mi{display:flex;align-items:center;gap:9px;width:100%;height:28px;padding:0 10px;border-radius:5px;text-align:left;white-space:nowrap;color:var(--fg)}
+.mi .i{width:15px;height:15px;color:var(--fg-3)}.mi span{overflow:hidden;text-overflow:ellipsis}
+.mi:hover:not(:disabled),.mi:focus-visible{background:var(--acc-soft);outline:0}.mi:hover:not(:disabled) .i{color:var(--fg)}
+.mi:disabled{opacity:.4;cursor:default}
+.mi.danger,.mi.danger .i{color:var(--err)}.mi.danger:hover:not(:disabled){background:color-mix(in srgb,var(--err) 14%,transparent)}
+.menu-sep{height:1px;background:var(--bd);margin:4px 6px}
+.txt{flex:1;min-width:0;height:28px;background:var(--bg);border:1px solid var(--bd-2);border-radius:var(--r);padding:0 8px;outline:0}
+.txt:focus{border-color:var(--acc);box-shadow:0 0 0 3px var(--acc-soft)}
+.fld{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--fg-3)}
+#pop:not(.ctx){width:440px}
+.btn.danger{color:var(--err)}.btn.danger:hover:not(:disabled){background:color-mix(in srgb,var(--err) 14%,transparent)}
+.file.multi{box-shadow:inset 2px 0 var(--acc)}
+.hint.pad{padding:10px 12px}
 #toasts{position:fixed;right:16px;bottom:40px;z-index:30;display:flex;flex-direction:column;gap:8px;align-items:flex-end;pointer-events:none}
 .toast{pointer-events:auto;display:flex;align-items:flex-start;gap:10px;min-width:260px;max-width:440px;padding:10px 8px 10px 12px;background:var(--bg-1);border-radius:8px;box-shadow:var(--shadow);border-left:3px solid var(--acc);animation:tin .18s ease-out}
 .toast>.i{color:var(--acc);margin-top:1px}
