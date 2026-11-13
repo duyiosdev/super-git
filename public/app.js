@@ -533,9 +533,25 @@ function wcPane() {
         ib('plus', 'Stage', fileAct('stage', [f.path]))], gu, 'changes')),
       h('div', { class: 'hint pad' }, 'Ctrl/Shift+click to select several files · right-click for more')]),
     h('div', { class: 'commitbox' }, ta, h('div', { class: 'cb-row' }, h('span', { class: 'hint' }, 'Ctrl+Enter to commit'), h('span', { class: 'sp' }),
-      btn('Amend', () => doCommit(true), { title: 'Amend the last commit (keeps its message if empty)' }),
+      btn(S.busy.gen ? 'Writing…' : 'Generate', genMsg, { icon: 'spark', disabled: S.busy.gen || (!sg.length && !us.length), title: 'Let Claude (Haiku) write the commit message from your changes (staged, or all changes if nothing is staged)' }),
       btn(S.status?.branch ? 'Commit to ' + S.status.branch : 'Commit', () => doCommit(false), { cls: 'pri', icon: 'check', disabled: !sg.length })))];
 }
+// Claude Haiku (medium effort) writes a commit message from staged changes, or all changes when nothing is staged
+const genMsg = guard(async () => {
+  const p = S.cur, sg = stagedOf(S.status), staged = sg.length > 0, fs = (staged ? sg : unstagedOf(S.status)).slice(0, 25);
+  S.busy.gen = true; renderDetail();
+  try {
+    let diff = (await Promise.all(fs.map(f => api('GET', '/api/git/diff?' + q({ path: p, file: f.path, staged: staged ? 1 : 0 })).then(d => d.text)))).join('\n');
+    if (diff.length > 40000) diff = diff.slice(0, 40000) + '\n… (diff truncated)';
+    const prompt = 'Write a git commit message for the diff below. Use a concise imperative summary line (max 72 chars), then a blank line and a short bullet list only if the change needs it. Match the language and conventions of recent commits if obvious. Output ONLY the commit message, no quotes or code fences.\n\n' + diff;
+    let text = '', err = '';
+    await stream('/api/claude', { path: p, prompt, model: 'haiku', effort: 'medium' }, ev => {
+      if (ev.type === 'text') text += ev.text; else if (ev.type === 'error') err = ev.message;
+    });
+    if (!text.trim()) throw new Error(err || 'Claude returned no message');
+    if (p === S.cur) { S.msg = text.trim().replace(/^```\w*\n?|\n?```$/g, '').replace(/^Co-Authored-By:.*$/gim, '').trim(); toast('Commit message generated' + (staged ? '' : ' (from unstaged changes, stage them before committing)')); }
+  } finally { S.busy.gen = false; if (p === S.cur && S.sel === 'wc') renderDetail(); }
+});
 function commitPane(d) {
   const [subj, ...rest] = d.message.split('\n'), body = rest.join('\n').trim(), parents = S.log.find(c => c.hash === d.hash)?.parents || [];
   const copy = () => navigator.clipboard.writeText(d.hash).then(() => toast('Copied ' + d.hash.slice(0, 10)), e => toast(e.message, 'err'));
