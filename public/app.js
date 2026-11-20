@@ -320,7 +320,10 @@ function renderToolbar() {
     h('div', { class: 'tb-repo' }, h('div', { class: 'tb-name', title: S.cur || '' }, S.cur ? base(S.cur) : 'No repository'),
       b ? h('label', { class: 'branch-sel', title: 'Checkout branch' }, icon('branch'), h('select', { 'aria-label': 'Current branch', onchange: checkout },
         b.current ? null : h('option', { value: '', selected: true, disabled: true }, '(detached HEAD)'),
-        b.local.map(l => h('option', { value: l.name, selected: l.name === b.current }, l.name + (l.ahead ? ' ↑' + l.ahead : '') + (l.behind ? ' ↓' + l.behind : '')))))
+        h('optgroup', { label: 'Local' }, b.local.map(l => h('option', { value: l.name, selected: l.name === b.current }, l.name + (l.ahead ? ' ↑' + l.ahead : '') + (l.behind ? ' ↓' + l.behind : '')))),
+        // remote-only branches: checking out "dev" makes git create a local branch tracking origin/dev
+        (() => { const loc = new Set(b.local.map(l => l.name)), rem = (b.remote || []).filter(r => !loc.has(r.slice(r.indexOf('/') + 1)));
+          return rem.length ? h('optgroup', { label: 'Remote' }, rem.map(r => h('option', { value: r.slice(r.indexOf('/') + 1), title: 'Creates a local branch tracking ' + r }, r))) : null; })()))
         : h('div', { class: 'tb-sub' }, S.cur ? 'Loading…' : 'Select a repository')),
     h('div', { class: 'grp' }, tb('fetch', 'Fetch', run('fetch'), { busy: 'fetch', title: 'Fetch all remotes' }),
       tb('pull', 'Pull', run('pull'), { busy: 'pull', badge: st?.behind, title: 'Pull (fast-forward only)' }),
@@ -331,7 +334,8 @@ function renderToolbar() {
       const name = prompt('New branch name'); if (!name) return;
       await api('POST', '/api/git/branch/create', { path: S.cur, name }); await api('POST', '/api/git/checkout', { path: S.cur, branch: name });
       toast('Created and switched to ' + name); refresh();
-    }), { title: 'Create branch from HEAD and check it out' })),
+    }), { title: 'Create branch from HEAD and check it out' }),
+      tb('folder', 'Explorer', reveal(S.cur), { title: 'Open the repository folder in File Explorer' })),
     h('span', { class: 'sp' }),
     tb(light ? 'moon' : 'sun', '', toggleTheme, { cls: 'solo ib', disabled: false, title: light ? 'Switch to dark theme' : 'Switch to light theme' }),
     tb('spark', 'Claude', toggleClaude, { cls: 'solo' + (S.claudeOpen ? ' on' : ''), disabled: false, title: 'Claude assistant' }));
