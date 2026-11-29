@@ -64,6 +64,7 @@ const ICONS = {
   open: 'm6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2',
   cherry: 'C 7 17 4|C 17 17 4|M7 13c0-5 3-9 9-11|M17 13c-1-4-1-7-1-11',
   reset: 'M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8|M3 3v5h5', trash: 'M3 6h18|M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6|M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2',
+  gear: 'M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z|C 12 12 3',
   eyeoff: 'M9.88 9.88a3 3 0 1 0 4.24 4.24|M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68|M6.61 6.61A13.53 13.53 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61|M2 2l20 20',
 };
 function icon(n, cls = '') {
@@ -272,6 +273,18 @@ function cloneUrlPop(anchor) {
     h('div', { class: 'hint' }, 'Uses your saved Git credentials. The repo opens when the clone finishes.'),
     h('div', { class: 'cb-row' }, h('span', { class: 'sp' }), btn('Cancel', closePop), btn('Clone', go, { cls: 'pri', icon: 'download' })));
 }
+function settingsPop(anchor) {
+  const inp = h('input', { type: 'text', class: 'txt', 'aria-label': 'Default folder', placeholder: 'E:\\Workspaces', value: S.cfg.cloneRoot || 'E:\\Workspaces' });
+  const save = guard(async () => {
+    const p = inp.value.trim().replace(/^"|"$/g, ''); if (!p) throw new Error('Enter a folder path');
+    S.cfg = await api('PUT', '/api/config', { cloneRoot: p }); closePop(); toast('Default folder saved'); renderSide();
+  });
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter') save(); });
+  openPop(anchor, h('div', { class: 'pop-t' }, 'Settings'),
+    h('label', { class: 'fld' }, 'Default folder (where new clones go)', h('div', { class: 'pop-row' }, inp,
+      btn('Browse…', guard(async () => { const p = await pickFolder('Select the default folder', inp.value); if (p) inp.value = p; })))),
+    h('div', { class: 'cb-row' }, h('span', { class: 'sp' }), btn('Cancel', closePop), btn('Save', save, { cls: 'pri' })));
+}
 function clonesMenu(r, paths, anchor) {
   openPop(anchor, h('div', { class: 'pop-t' }, r.name + ' · ' + paths.length + ' local clones'), paths.map(p => {
     const l = S.repos.find(x => same(x.path, p)), br = branchOf(p);
@@ -338,6 +351,7 @@ function renderToolbar() {
       tb('folder', 'Explorer', reveal(S.cur), { title: 'Open the repository folder in File Explorer' })),
     h('span', { class: 'sp' }),
     tb(light ? 'moon' : 'sun', '', toggleTheme, { cls: 'solo ib', disabled: false, title: light ? 'Switch to dark theme' : 'Switch to light theme' }),
+    tb('gear', '', e => settingsPop(e.currentTarget), { cls: 'solo ib', disabled: false, title: 'Settings' }),
     tb('spark', 'Claude', toggleClaude, { cls: 'solo' + (S.claudeOpen ? ' on' : ''), disabled: false, title: 'Claude assistant' }));
 }
 function toggleTheme() {
