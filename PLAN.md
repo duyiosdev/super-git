@@ -8,7 +8,7 @@ Git client nhỏ, nhẹ, giao diện học theo Fork, chạy trên trình duyệ
 |---|---|
 | git | 2.54, `credential.helper=manager` (Git Credential Manager 2.7.3) |
 | Git cá nhân | GitHub, tài khoản `duyiosdev` (lưu trong GCM) |
-| Git công việc | Bitbucket Server `http://git.example.com:7990` (domain cũ `old.example.org` được `insteadOf` sang) |
+| Git công việc | Bitbucket Server (host cũ → host chính khai báo trong Settings → Host aliases) |
 | Node | v24.18 |
 | claude CLI | `C:\Users\Duy NB\.local\bin\claude.exe` |
 | gh CLI | không có — không cần |

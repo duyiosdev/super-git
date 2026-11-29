@@ -22,7 +22,7 @@ Scheduler exports also `export function start()` called by server.js after liste
   - `auto`: `{ [localPath]: { fetch:{on:false,intervalMin:10}, pull:{on:false,intervalMin:30} } }` (absent = all off).
   - `repos`: scan cache `[{path,name,remoteUrl,key}]`; `remoteRepos`: remote cache.
 - `git(cwd, args[], {onData?}) -> Promise<{stdout,stderr,code}>` — `spawn('git', args, {cwd})`, no shell, `GIT_TERMINAL_PROMPT=0`; onData(chunk,'out'|'err') for streaming.
-- `normalizeUrl(url) -> "host/owner/repo"` lowercase; strips scheme, user@, port, `.git`; handles `https://host/owner/repo.git`, `git@host:owner/repo.git`, Bitbucket Server `http://host:7990/scm/proj/repo.git` -> `host/proj/repo`, and `.../projects/PROJ/repos/repo/browse`. Apply git `url.*.insteadOf` is NOT needed: map host `old.example.org` -> `git.example.com` explicitly.
+- `normalizeUrl(url) -> "host/owner/repo"` lowercase; strips scheme, user@, port, `.git`; handles `https://host/owner/repo.git`, `git@host:owner/repo.git`, Bitbucket Server `http://host:7990/scm/proj/repo.git` -> `host/proj/repo`, and `.../projects/PROJ/repos/repo/browse`. Apply git `url.*.insteadOf` is NOT needed: legacy hosts are mapped to the canonical host via `config.hostAliases` (`{ oldHost: canonicalHost }`, edited in Settings).
 - `repoKey(r) = normalizeUrl(remoteUrl) || path`.
 - `assertRepo(path)` — throws unless `path` is in `config.repos` (security: only known repos).
 - `credential(url) -> Promise<{username,password}>` — runs `git credential fill` with `protocol/host/path`, parses output; token kept in memory only, never logged. Use `GIT_TERMINAL_PROMPT=0` (stored creds only; fail clearly if none).

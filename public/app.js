@@ -275,14 +275,26 @@ function cloneUrlPop(anchor) {
 }
 function settingsPop(anchor) {
   const inp = h('input', { type: 'text', class: 'txt', 'aria-label': 'Default folder', placeholder: 'E:\\Workspaces', value: S.cfg.cloneRoot || 'E:\\Workspaces' });
+  const aliases = h('textarea', { class: 'txt', rows: 3, 'aria-label': 'Host aliases', placeholder: 'old-host.example.org -> git.example.com',
+    value: Object.entries(S.cfg.hostAliases || {}).map(([k, v]) => k + ' -> ' + v).join('\n') });
+  aliases.value = Object.entries(S.cfg.hostAliases || {}).map(([k, v]) => k + ' -> ' + v).join('\n');
   const save = guard(async () => {
     const p = inp.value.trim().replace(/^"|"$/g, ''); if (!p) throw new Error('Enter a folder path');
-    S.cfg = await api('PUT', '/api/config', { cloneRoot: p }); closePop(); toast('Default folder saved'); renderSide();
+    const ha = {};
+    for (const line of aliases.value.split('\n').map(l => l.trim()).filter(Boolean)) {
+      const m = /^(\S+)\s*(?:->|=>|=)\s*(\S+)$/.exec(line); if (!m) throw new Error('Bad alias line: ' + line + ' (use: old-host -> new-host)');
+      ha[m[1].toLowerCase()] = m[2].toLowerCase();
+    }
+    const changed = JSON.stringify(ha) !== JSON.stringify(S.cfg.hostAliases || {});
+    S.cfg = await api('PUT', '/api/config', { cloneRoot: p, hostAliases: ha }); closePop(); toast('Settings saved'); renderSide();
+    if (changed) { await rescan(); loadRemote(); }
   });
   inp.addEventListener('keydown', e => { if (e.key === 'Enter') save(); });
   openPop(anchor, h('div', { class: 'pop-t' }, 'Settings'),
     h('label', { class: 'fld' }, 'Default folder (where new clones go)', h('div', { class: 'pop-row' }, inp,
       btn('Browse…', guard(async () => { const p = await pickFolder('Select the default folder', inp.value); if (p) inp.value = p; })))),
+    h('label', { class: 'fld' }, 'Host aliases (one per line)', aliases),
+    h('div', { class: 'hint' }, 'Maps an old git host to the current one so the same repo is matched. Format: old-host -> new-host.'),
     h('div', { class: 'cb-row' }, h('span', { class: 'sp' }), btn('Cancel', closePop), btn('Save', save, { cls: 'pri' })));
 }
 function clonesMenu(r, paths, anchor) {

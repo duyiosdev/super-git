@@ -15,7 +15,7 @@ assert.equal(bb[0].owner, 'PROJ');
 assert.equal(bb[0].cloneUrl, 'http://h:7990/scm/proj/r1.git');
 assert.equal(bb[0].key, 'h/proj/r1');
 
-assert.deepEqual(m.parseBases('credential.http://old.example.org:7990.provider bitbucket\ncredential.http://git.example.com:7990.provider bitbucket\ncredential.https://x.provider github\n'), ['http://git.example.com:7990']);
+assert.deepEqual(m.parseBases('credential.http://old.example.org:7990.provider bitbucket\ncredential.http://git.example.com:7990.provider bitbucket\ncredential.https://x.provider github\n', { 'old.example.org': 'git.example.com' }), ['http://git.example.com:7990']);
 
 // routes: cloned flag computed live
 globalThis.__stub.config.remoteRepos = bb;
