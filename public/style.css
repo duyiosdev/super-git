@@ -265,3 +265,7 @@ a.hl{color:var(--acc);text-decoration:none;font-family:var(--mono);cursor:pointe
 .tmsg{flex:1;overflow-wrap:anywhere;font-size:12.5px;max-height:120px;overflow:auto}
 @keyframes tin{from{transform:translateY(8px);opacity:0}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}.toast{animation:none}}
+.file.dir{gap:6px;color:var(--fg-2)}.file.dir .count{font-size:11px;color:var(--fg-3)}
+.file.dir svg{flex:none;width:14px;height:14px}.file.dir svg:first-child{transition:transform .12s}.file.dir svg.open:first-child{transform:rotate(90deg)}
+.perm{font-size:12px;padding:3px 6px;border-radius:6px;border:1px solid var(--bd-2);background:var(--bg-2);cursor:pointer;color:var(--fg)}
+.mode.w.danger{color:var(--err)}

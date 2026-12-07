@@ -2,6 +2,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { sse } from './lib/core.js';
@@ -11,13 +12,16 @@ import { routes as gitRoutes } from './lib/gitroutes.js';
 const root = path.dirname(fileURLToPath(import.meta.url));
 const pub = path.join(root, 'public');
 const port = +process.env.PORT || 4777;
-const token = crypto.randomBytes(16).toString('hex');
+// Token is kept between runs so the installed app (Edge PWA, opens "/" without ?t=) keeps working; the page stores it in localStorage
+const home = process.env.MGC_HOME || path.join(os.homedir(), '.my-git-client'), tokenFile = path.join(home, 'token');
+let token = ''; try { token = fs.readFileSync(tokenFile, 'utf8').trim(); } catch {}
+if (!/^[0-9a-f]{32}$/.test(token)) { token = crypto.randomBytes(16).toString('hex'); fs.mkdirSync(home, { recursive: true }); fs.writeFileSync(tokenFile, token); }
 const hosts = [`127.0.0.1:${port}`, `localhost:${port}`];
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png', '.ico': 'image/x-icon' };
 
 const routes = { ...gitRoutes };
 const starters = [];
-for (const m of ['remote', 'scheduler', 'claude']) {
+for (const m of ['remote', 'scheduler', 'claude', 'watch']) {
   try {
     const mod = await import(`./lib/${m}.js`);
     Object.assign(routes, mod.routes);
@@ -66,7 +70,11 @@ http.createServer((req, res) => {
   else serveStatic(req, res, url);
 }).listen(port, '127.0.0.1', () => {
   console.log(`http://127.0.0.1:${port}/?t=${token}`);
-  if (process.env.MGC_OPEN) spawn('cmd', ['/c', 'start', '""', `http://127.0.0.1:${port}/?t=${token}`], { stdio: 'ignore' }).unref();
+  // Installed as an Edge app (Start menu shortcut exists): open that, it has a proper taskbar icon.
+  // Otherwise open a normal Edge tab, so the address bar shows "Install Super Git"; fall back to the default browser.
+  const u = `http://127.0.0.1:${port}/?t=${token}`, lnk = path.join(process.env.APPDATA || '', 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Super Git.lnk');
+  const cmd = fs.existsSync(lnk) ? `start "" "${lnk}"` : `start "" msedge "${u}" || start "" "${u}"`;
+  if (process.env.MGC_OPEN) spawn('cmd', ['/c', cmd], { stdio: 'ignore', windowsVerbatimArguments: true }).unref();
   for (const [m, fn] of starters) try { fn(); } catch (e) { console.warn(m + ' start failed:', e.message); }
   scan().catch(e => console.warn('scan failed:', e.message));
 });

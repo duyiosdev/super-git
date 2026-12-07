@@ -11,8 +11,8 @@ const h = (t, p, ...c) => {
   e.append(...c.flat(Infinity).filter(x => x != null && x !== false)); return e;
 };
 const put = (el, ...c) => el.replaceChildren(...c.flat(Infinity).filter(x => x != null && x !== false));
-const TOKEN = new URLSearchParams(location.search).get('t') || sessionStorage.getItem('t') || '';
-sessionStorage.setItem('t', TOKEN);
+const TOKEN = new URLSearchParams(location.search).get('t') || localStorage.getItem('t') || '';
+localStorage.setItem('t', TOKEN); if (location.search) history.replaceState(null, '', '/'); // installed app opens "/": token comes from localStorage
 const HDR = { 'X-Token': TOKEN, 'Content-Type': 'application/json' };
 async function api(method, url, body) {
   const r = await fetch(url, { method, headers: HDR, body: body && JSON.stringify(body) });
@@ -65,6 +65,7 @@ const ICONS = {
   cherry: 'C 7 17 4|C 17 17 4|M7 13c0-5 3-9 9-11|M17 13c-1-4-1-7-1-11',
   reset: 'M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8|M3 3v5h5', trash: 'M3 6h18|M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6|M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2',
   gear: 'M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z|C 12 12 3',
+  chev: 'm9 18 6-6-6-6', tree: 'M3 5h6|M9 12h6|M9 19h6|M5 5v14|M5 12h4|M5 19h4', list: 'M8 6h13|M8 12h13|M8 18h13|M3 6h.01|M3 12h.01|M3 18h.01',
   eyeoff: 'M9.88 9.88a3 3 0 1 0 4.24 4.24|M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68|M6.61 6.61A13.53 13.53 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61|M2 2l20 20',
 };
 function icon(n, cls = '') {
@@ -117,7 +118,7 @@ const guard = fn => async (...a) => { try { await fn(...a); } catch (e) { toast(
 // ---------- state + persisted layout ----------
 const S = { cfg: { favorites: [], auto: {}, presets: [] }, repos: [], remote: [], remoteErrors: [], remoteRefreshing: false, scanning: false,
   auto: {}, filter: '', cur: null, status: null, branches: null, log: [], sel: 'wc', file: null, diff: '', msg: '', claudeOpen: false,
-  sessions: {}, claude: { msgs: [], running: false, edit: false, prompt: '' }, cq: '', more: false, view: null, busy: {}, loading: false, msel: new Set(), anchor: null };
+  sessions: {}, claude: { msgs: [], running: false, perm: 'read', prompt: '' }, cq: '', more: false, view: null, busy: {}, loading: false, msel: new Set(), anchor: null };
 const UI = Object.assign({ side: 288, detail: 340, files: 360, log: false, collapsed: {} }, (() => { try { return JSON.parse(localStorage.getItem('mgc.ui')) || {}; } catch { return {}; } })());
 const saveUI = () => { try { localStorage.setItem('mgc.ui', JSON.stringify(UI)); } catch {} };
 const LIM = { side: [200, 560], detail: [140, 1200], files: [220, 800] }, DEF = { side: 288, detail: 340, files: 360 };
@@ -528,17 +529,45 @@ function fileMenu(e, files, kind) {
     one && !untracked && { icon: 'history', label: 'File history', fn: () => showView('history', f) },
     one && !untracked && { icon: 'blame', label: kind === 'commit' ? 'Blame at this commit' : 'Blame', fn: () => showView('blame', f) }]);
 }
-function fileRow(path, st, staged, acts, group = [], kind = 'commit') {
+function fileRow(path, st, staged, acts, group = [], kind = 'commit', depth = -1) {
   const id = path + (staged ? '#s' : ''), i = path.lastIndexOf('/'), c = { '?': 'A', T: 'M', C: 'R' }[st] || st, sel = S.file === id || S.msel.has(id);
   const ctx = e => {
     if (!S.msel.has(id)) { S.msel = new Set([id]); S.anchor = id; renderDetail(); }
     fileMenu(e, [...S.msel].filter(x => x.endsWith('#s') === staged).map(x => x.replace(/#s$/, '')), kind);
   };
-  return h('div', { class: 'file' + (sel ? ' sel' : '') + (S.msel.has(id) && S.msel.size > 1 ? ' multi' : ''), title: path + ' · ' + (ST[st] || st), tabindex: 0, role: 'option', 'aria-selected': String(sel),
+  return h('div', { class: 'file' + (sel ? ' sel' : '') + (S.msel.has(id) && S.msel.size > 1 ? ' multi' : ''), style: depth >= 0 ? `padding-left:${30 + depth * 14}px` : null, title: path + ' · ' + (ST[st] || st), tabindex: 0, role: 'option', 'aria-selected': String(sel),
       onclick: e => clickFile(e, id, group, path, staged), oncontextmenu: ctx,
       onkeydown: e => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); clickFile(e, id, group, path, staged); } } },
-    h('span', { class: 'st st-' + c, 'aria-label': ST[st] || st }, st), h('span', { class: 'fn' }, path.slice(i + 1)), h('span', { class: 'fd' }, i > 0 ? path.slice(0, i) : ''), h('span', { class: 'acts' }, acts));
+    h('span', { class: 'st st-' + c, 'aria-label': ST[st] || st }, st), h('span', { class: 'fn' }, path.slice(i + 1)), h('span', { class: 'fd' }, i > 0 && depth < 0 ? path.slice(0, i) : ''), h('span', { class: 'acts' }, acts));
 }
+// Folder tree for a file list (folders first, single-child folder chains merged like "src/lib").
+// Returns files in display order (for Shift+click ranges) and a render(rowFn) that emits folder + file rows.
+function fileTree(files, kind) {
+  const root = { dirs: new Map(), files: [] };
+  for (const f of files) {
+    let n = root; const parts = f.path.split('/'); parts.pop();
+    for (const d of parts) { if (!n.dirs.has(d)) n.dirs.set(d, { dirs: new Map(), files: [] }); n = n.dirs.get(d); }
+    n.files.push(f);
+  }
+  const merge = (name, n) => { while (n.dirs.size === 1 && !n.files.length) { const [[k, c]] = n.dirs; name += '/' + k; n = c; } return [name, n]; };
+  const all = n => [...n.files, ...[...n.dirs.values()].flatMap(all)];
+  const byName = (a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' });
+  const order = [];
+  (function walk(n) { [...n.dirs].sort(([a], [b]) => byName(a, b)).forEach(([k, c]) => walk(merge(k, c)[1])); n.files.sort((a, b) => byName(a.path, b.path)).forEach(f => order.push(f)); })(root);
+  const render = (row, dirActs) => (function emit(n, depth, prefix) {
+    return [[...n.dirs].sort(([a], [b]) => byName(a, b)).map(([k, c]) => {
+      const [name, m] = merge(k, c), full = prefix + name, key = kind + ':' + full, open = !UI.collapsed[key], inside = all(m);
+      const toggle = () => { if (open) UI.collapsed[key] = 1; else delete UI.collapsed[key]; saveUI(); renderDetail(); };
+      return [h('div', { class: 'file dir', style: `padding-left:${12 + depth * 14}px`, title: full, tabindex: 0, role: 'treeitem', 'aria-expanded': String(open),
+          onclick: toggle, onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } } },
+        icon('chev', open ? 'open' : ''), icon('folder'), h('span', { class: 'fn' }, name), h('span', { class: 'count' }, inside.length), h('span', { class: 'sp' }),
+        h('span', { class: 'acts', onclick: e => e.stopPropagation() }, dirActs?.(inside.map(f => f.path)))),
+        open ? emit(m, depth + 1, full + '/') : null];
+    }), n.files.sort((a, b) => byName(a.path, b.path)).map(f => row(f, depth))];
+  })(root, 0, '');
+  return { order, render };
+}
+const treeBtn = () => ib(UI.tree ? 'list' : 'tree', UI.tree ? 'Show as list' : 'Show as folder tree', () => { UI.tree = !UI.tree; saveUI(); renderDetail(); });
 let doCommit = () => {};
 function wcPane() {
   const sg = stagedOf(S.status), us = unstagedOf(S.status);
@@ -548,32 +577,35 @@ function wcPane() {
     await api('POST', '/api/git/commit', { path: S.cur, message: S.msg, amend }); S.msg = ''; toast(amend ? 'Last commit amended' : 'Committed'); await refresh();
   })();
   const head = (t, n, ...b) => h('div', { class: 'grp-h' }, h('span', {}, t), h('span', { class: 'count' }, n), h('span', { class: 'sp' }), b);
-  const gs = sg.map(f => f.path + '#s'), gu = us.map(f => f.path), valid = new Set([...gs, ...gu]);
+  const ts = fileTree(sg, 'staged'), tu = fileTree(us, 'changes'), osg = UI.tree ? ts.order : sg, ous = UI.tree ? tu.order : us;
+  const gs = osg.map(f => f.path + '#s'), gu = ous.map(f => f.path), valid = new Set([...gs, ...gu]);
   S.msel = new Set([...S.msel].filter(x => valid.has(x)));
   const pick = (ids, staged) => ids.filter(x => S.msel.has(x)).map(x => x.replace(/#s$/, '')), selS = pick(gs), selU = pick(gu);
   return [h('div', { class: 'scroll', role: 'listbox', 'aria-multiselectable': 'true' },
     !S.status ? loading('Loading status…') : !sg.length && !us.length ? empty('check', 'Working tree clean', 'No local changes to commit.') : [
-      head('Staged', sg.length, sg.length ? btn(selS.length > 1 ? 'Unstage ' + selS.length : 'Unstage all', fileAct('unstage', selS.length > 1 ? selS : sg.map(f => f.path)), { cls: 'xs' }) : null),
-      sg.map(f => fileRow(f.path, f.x, true, ib('minus', 'Unstage', fileAct('unstage', [f.path])), gs, 'staged')),
+      head('Staged', sg.length, treeBtn(), sg.length ? btn(selS.length > 1 ? 'Unstage ' + selS.length : 'Unstage all', fileAct('unstage', selS.length > 1 ? selS : sg.map(f => f.path)), { cls: 'xs' }) : null),
+      (() => { const row = (f, d) => fileRow(f.path, f.x, true, ib('minus', 'Unstage', fileAct('unstage', [f.path])), gs, 'staged', d);
+        return UI.tree ? ts.render(row, ps => ib('minus', 'Unstage folder', fileAct('unstage', ps))) : sg.map(f => row(f)); })(),
       head('Changes', us.length,
         us.length ? btn(selU.length > 1 ? 'Discard ' + selU.length : 'Discard all', discard(selU.length > 1 ? selU : us.map(f => f.path)), { cls: 'xs danger', title: 'Discard unstaged changes (cannot be undone)' }) : null,
         us.length ? btn(selU.length > 1 ? 'Stage ' + selU.length : 'Stage all', fileAct('stage', selU.length > 1 ? selU : us.map(f => f.path)), { cls: 'xs' }) : null),
-      us.map(f => fileRow(f.path, f.x === '?' ? '?' : f.y, false, [
-        ib('undo', 'Discard changes', discard([f.path])),
-        ib('plus', 'Stage', fileAct('stage', [f.path]))], gu, 'changes')),
+      (() => { const row = (f, d) => fileRow(f.path, f.x === '?' ? '?' : f.y, false, [
+          ib('undo', 'Discard changes', discard([f.path])),
+          ib('plus', 'Stage', fileAct('stage', [f.path]))], gu, 'changes', d);
+        return UI.tree ? tu.render(row, ps => [ib('undo', 'Discard folder changes', discard(ps)), ib('plus', 'Stage folder', fileAct('stage', ps))]) : us.map(f => row(f)); })(),
       h('div', { class: 'hint pad' }, 'Ctrl/Shift+click to select several files · right-click for more')]),
     h('div', { class: 'commitbox' }, ta, h('div', { class: 'cb-row' }, h('span', { class: 'hint' }, 'Ctrl+Enter to commit'), h('span', { class: 'sp' }),
       btn(S.busy.gen ? 'Writing…' : 'Generate', genMsg, { icon: 'spark', disabled: S.busy.gen || (!sg.length && !us.length), title: 'Let Claude (Haiku) write the commit message from your changes (staged, or all changes if nothing is staged)' }),
       btn(S.status?.branch ? 'Commit to ' + S.status.branch : 'Commit', () => doCommit(false), { cls: 'pri', icon: 'check', disabled: !sg.length })))];
 }
 // Claude Haiku (low effort, no MCP/tools: ~6s) writes a commit message from staged changes, or all changes when nothing is staged
+const commitCtx = async (path, staged) => (await api('GET', '/api/git/commit-context?' + q({ path, staged: staged ? 1 : 0 }))).text;
 const genMsg = guard(async () => {
-  const p = S.cur, sg = stagedOf(S.status), staged = sg.length > 0, fs = (staged ? sg : unstagedOf(S.status)).slice(0, 25);
+  const p = S.cur, staged = stagedOf(S.status).length > 0;
   S.busy.gen = true; renderDetail();
   try {
-    let diff = (await Promise.all(fs.map(f => api('GET', '/api/git/diff?' + q({ path: p, file: f.path, staged: staged ? 1 : 0 })).then(d => d.text)))).join('\n');
-    if (diff.length > 40000) diff = diff.slice(0, 40000) + '\n… (diff truncated)';
-    const prompt = 'Write a git commit message for the diff below. Use a concise imperative summary line (max 72 chars), then a blank line and a short bullet list only if the change needs it. Match the language and conventions of recent commits if obvious. Output ONLY the commit message, no quotes or code fences.\n\n' + diff;
+    // One call, no tools: the server builds a bounded context (log + full stat + filtered, capped diff)
+    const prompt = 'Write a git commit message for the ' + (staged ? 'staged' : 'working-tree') + ' changes below: a concise imperative summary line (max 72 chars), then a blank line and a short bullet list only if the change needs it. Base it on the whole stat, not only the diff excerpt. Output ONLY the commit message, no quotes or code fences.\n\n' + await commitCtx(p, staged);
     let text = '', err = '';
     await stream('/api/claude', { path: p, prompt, model: 'haiku', effort: 'low', noTools: true }, ev => {
       if (ev.type === 'text') text += ev.text; else if (ev.type === 'error') err = ev.message;
@@ -669,7 +701,7 @@ function renderClaude() {
   const add = fn => guard(async () => { C.prompt += (C.prompt ? '\n\n' : '') + await fn(); ta.value = C.prompt; ta.focus(); });
   const preset = p => guard(async () => {
     let extra = '', fill = false;
-    if (/commit.?message/i.test(p.name)) { extra = await stagedDiff(); fill = true; if (!extra) throw new Error('Nothing staged'); }
+    if (/commit.?message/i.test(p.name)) { fill = true; if (!stagedOf(S.status).length) throw new Error('Nothing staged'); extra = await commitCtx(S.cur, true); }
     else if (/explain/i.test(p.name)) extra = await commitText();
     else if (/review/i.test(p.name)) extra = S.diff || '';
     C.prompt = p.prompt + (extra ? '\n\n' + extra : ''); await runClaude(fill);
@@ -681,16 +713,17 @@ function renderClaude() {
     h('div', { class: 'cl-presets' }, (S.cfg.presets || []).map(p => h('button', { class: 'chip-btn', disabled: !S.cur || C.running, onclick: preset(p), title: p.prompt }, icon('spark'), p.name))),
     h('div', { class: 'cl-out', id: 'clout', 'aria-live': 'polite' }, C.msgs.length ? C.msgs.map((m, i) => h('div', { class: 'msg ' + m.role + (m.err ? ' err' : '') },
       m.role === 'user' ? clip(m.text) : h('span', { class: 'mtx' }, m.text), m.err ? h('span', { class: 'e' }, m.err) : null, C.running && i === last ? typing() : null))
-      : empty('spark', 'Ask anything about this repo', 'Use a preset or add context below. Claude is read-only unless you allow file edits.')),
+      : empty('spark', 'Ask anything about this repo', 'Use a preset or add context below. Claude is read-only unless you raise its access below.')),
     h('div', { class: 'cl-input' },
       h('div', { class: 'cl-ctx' }, h('span', { class: 'hint' }, 'Add context:'),
         h('button', { class: 'chip-btn', onclick: add(commitText) }, icon('plus'), 'Commit'), h('button', { class: 'chip-btn', onclick: add(async () => S.diff || '(no diff selected)') }, icon('plus'), 'Diff'),
         h('button', { class: 'chip-btn', onclick: add(stagedDiff) }, icon('plus'), 'Staged diff')),
       ta,
       h('div', { class: 'cl-actions' },
-        h('label', { class: 'switch', title: 'When on, Claude may use Edit/Write tools to change files in this repository' },
-          h('input', { type: 'checkbox', role: 'switch', checked: C.edit, onchange: e => { C.edit = e.target.checked; renderClaude(); } }), h('span', { class: 'track' }), 'Allow file edits'),
-        C.edit ? h('span', { class: 'mode w' }, icon('alert'), 'Can modify files') : h('span', { class: 'mode' }, icon('lock'), 'Read-only'), h('span', { class: 'sp' }),
+        h('select', { class: 'perm', 'aria-label': 'What Claude may do', title: 'What Claude may do in this repository', onchange: e => { C.perm = e.target.value; renderClaude(); } },
+          [['read', 'Read-only'], ['edit', 'Edit files'], ['git', 'Edit files + git commands'], ['full', 'Full access (any command)']].map(([v, t]) => h('option', { value: v, selected: C.perm === v }, t))),
+        C.perm === 'read' ? h('span', { class: 'mode' }, icon('lock'), 'Read-only')
+          : h('span', { class: 'mode w' + (C.perm === 'full' ? ' danger' : '') }, icon('alert'), { edit: 'Can modify files', git: 'Can modify files and run git (fetch, merge, push…)', full: 'Runs any command without asking' }[C.perm]), h('span', { class: 'sp' }),
         C.running ? btn('Stop', guard(() => api('POST', '/api/claude/stop', { path: S.cur })), { icon: 'stop' })
           : btn('Send', guard(() => runClaude(false)), { cls: 'pri', icon: 'send', disabled: !S.cur }))));
   const o = $('#clout'); o.scrollTop = o.scrollHeight;
@@ -701,7 +734,7 @@ async function runClaude(fill) {
   C.msgs.push({ role: 'user', text: C.prompt }, a); C.prompt = ''; C.running = true; renderClaude();
   const upd = () => { const els = document.querySelectorAll('#clout .mtx'), o = $('#clout'); if (els.length) { els[els.length - 1].textContent = a.text; o.scrollTop = o.scrollHeight; } };
   try {
-    await stream('/api/claude', { path, prompt: C.msgs.at(-2).text, sessionId: S.sessions[path] || undefined, allowEdit: C.edit }, ev => {
+    await stream('/api/claude', { path, prompt: C.msgs.at(-2).text, sessionId: S.sessions[path] || undefined, perm: C.perm }, ev => {
       if (ev.type === 'text') { text += ev.text; a.text += ev.text; upd(); }
       else if (ev.type === 'session') S.sessions[path] = ev.id;
       else if (ev.type === 'error') { a.err = ev.message; renderClaude(); }
@@ -752,8 +785,23 @@ const loadAuto = guard(async () => { S.auto = { ...S.auto, ...await api('GET', '
 async function openRepo(path) {
   Object.assign(S, { cur: path, sel: 'wc', file: null, diff: '', log: [], status: null, branches: null, view: null, detail: null, more: false, loading: true, msel: new Set(), anchor: null });
   renderSide(); renderToolbar(); renderList(); renderDetail(); if (S.claudeOpen) renderClaude();
+  watchRepo(path);
   await refresh();
 }
+// Live updates: the server pushes 'change' when repo files change; refresh now, or on return if the window is hidden
+let watchES = null, staleWhileHidden = false;
+function watchRepo(path) {
+  watchES?.close();
+  watchES = new EventSource('/api/watch?' + q({ path, t: TOKEN }));
+  watchES.onmessage = () => { if (document.hidden) staleWhileHidden = true; else liveRefresh(); };
+}
+const liveRefresh = async () => {
+  await refresh();
+  const f = S.file; if (S.sel !== 'wc' || !f || S.view) return; // re-read the open working-copy diff in place (no blank flash)
+  const t = await api('GET', '/api/git/diff?' + q({ path: S.cur, file: f.replace(/#s$/, ''), staged: f.endsWith('#s') ? 1 : 0 })).then(r => r.text, () => null);
+  if (t != null && S.file === f && !S.view && t !== S.diff) { S.diff = t; renderDetail(); }
+};
+document.addEventListener('visibilitychange', () => { if (!document.hidden && staleWhileHidden) { staleWhileHidden = false; liveRefresh(); } });
 const refresh = guard(async () => {
   if (!S.cur) return; const p = S.cur, qs = q({ path: p });
   try {
