@@ -695,7 +695,77 @@ async function commitText() {
   return 'Commit ' + d.hash + '\n' + d.message + '\n\n' + diffs.join('\n');
 }
 const clip = t => t.length > 600 ? t.slice(0, 600) + '\n… (+' + (t.length - 600) + ' chars)' : t;
-const typing = () => h('span', { class: 'typing', 'aria-label': 'Claude is responding' }, h('i'), h('i'), h('i'));
+// Small markdown renderer for Claude replies; builds DOM nodes (text is never parsed as HTML).
+function mdInline(s) {
+  const out = [], re = /(`+)([\s\S]*?[^`])\1(?!`)|\*\*([\s\S]+?)\*\*|__([\s\S]+?)__|~~([\s\S]+?)~~|\*([^*\s][\s\S]*?)\*|(?<![\w])_([^_\s][\s\S]*?)_(?![\w])|\[([^\]]+)\]\(([^)\s]+)\)|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])/g;
+  let i = 0, m;
+  while ((m = re.exec(s))) {
+    if (m.index > i) out.push(s.slice(i, m.index));
+    if (m[1]) out.push(h('code', {}, m[2].replace(/^ (.*) $/, '$1')));
+    else if (m[3] || m[4]) out.push(h('b', {}, mdInline(m[3] || m[4])));
+    else if (m[5]) out.push(h('s', {}, mdInline(m[5])));
+    else if (m[6] || m[7]) out.push(h('i', {}, mdInline(m[6] || m[7])));
+    else { const u = m[9] || m[10]; out.push(/^https?:\/\//i.test(u) ? h('a', { href: u, target: '_blank', rel: 'noopener' }, m[8] ? mdInline(m[8]) : u) : m[0]); }
+    i = re.lastIndex;
+  }
+  if (i < s.length) out.push(s.slice(i));
+  return out;
+}
+function md(text) {
+  const L = String(text).replace(/\r/g, '').split('\n'), out = [];
+  const isList = l => /^\s*([-*+]|\d+[.)])\s+/.test(l), isTable = (a, b) => /\|/.test(a) && /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(b || '');
+  const cells = l => l.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim());
+  const special = (l, n) => /^\s*(```|~~~)/.test(l) || /^#{1,6}\s/.test(l) || /^\s*>/.test(l) || isList(l) || /^\s*([-*_])(\s*\1){2,}\s*$/.test(l) || isTable(l, n);
+  for (let i = 0; i < L.length;) {
+    const l = L[i];
+    if (!l.trim()) { i++; continue; }
+    let m;
+    if ((m = l.match(/^\s*(```|~~~)\s*([\w+-]*)/))) {
+      const code = []; i++;
+      while (i < L.length && !L[i].trim().startsWith(m[1])) code.push(L[i++]);
+      i++; out.push(h('pre', { 'data-lang': m[2] || null }, h('code', {}, code.join('\n')))); continue;
+    }
+    if ((m = l.match(/^(#{1,6})\s+(.*?)\s*#*\s*$/))) { out.push(h('h' + Math.min(6, m[1].length + 2), {}, mdInline(m[2]))); i++; continue; }
+    if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(l)) { out.push(h('hr')); i++; continue; }
+    if (isTable(l, L[i + 1])) {
+      const head = cells(l), rows = []; i += 2;
+      while (i < L.length && /\|/.test(L[i]) && L[i].trim()) rows.push(cells(L[i++]));
+      out.push(h('div', { class: 'tbl' }, h('table', {}, h('thead', {}, h('tr', {}, head.map(c => h('th', {}, mdInline(c))))),
+        h('tbody', {}, rows.map(r => h('tr', {}, head.map((_, k) => h('td', {}, mdInline(r[k] || '')))))))));
+      continue;
+    }
+    if (/^\s*>/.test(l)) {
+      const q = []; while (i < L.length && /^\s*>/.test(L[i])) q.push(L[i++].replace(/^\s*>\s?/, ''));
+      out.push(h('blockquote', {}, md(q.join('\n')))); continue;
+    }
+    if (isList(l)) {
+      // nested lists: items indented deeper than the first item belong to the previous item
+      const ind = l.match(/^\s*/)[0].length, ordered = /^\s*\d/.test(l), items = [];
+      while (i < L.length) {
+        const x = L[i], xi = x.match(/^\s*/)[0].length;
+        if (!x.trim()) { if (i + 1 < L.length && (L[i + 1].match(/^\s*/)[0].length > ind || isList(L[i + 1]))) { i++; continue; } break; }
+        if (xi === ind && isList(x)) {
+          if (/^\s*\d/.test(x) !== ordered) break; // a numbered list right after a bullet list (or the reverse) is a new list
+          items.push([x.replace(/^\s*([-*+]|\d+[.)])\s+/, '')]);
+        } else if (xi > ind && items.length) items.at(-1).push(x.slice(Math.min(xi, ind + 2)));
+        else if (xi > ind || !special(x)) { if (!items.length) break; items.at(-1)[0] += '\n' + x.trim(); }
+        else break;
+        i++;
+      }
+      const start = ordered ? parseInt(l.trim()) : null;
+      out.push(h(ordered ? 'ol' : 'ul', { start: start && start !== 1 ? start : null }, items.map(([first, ...rest]) => {
+        const t = first.match(/^\[([ xX])\]\s+(.*)$/s);
+        return h('li', {}, t ? [h('input', { type: 'checkbox', checked: t[1] !== ' ', disabled: true }), ' '] : null, mdInline(t ? t[2] : first), rest.length ? md(rest.join('\n')) : null);
+      })));
+      continue;
+    }
+    const p = [l]; i++;
+    while (i < L.length && L[i].trim() && !special(L[i], L[i + 1])) p.push(L[i++]);
+    out.push(h('p', {}, p.map((x, k) => [k ? h('br') : null, mdInline(x.trim())])));
+  }
+  return out;
+}
+const typing =() => h('span', { class: 'typing', 'aria-label': 'Claude is responding' }, h('i'), h('i'), h('i'));
 function renderClaude() {
   const C = S.claude, ta = h('textarea', { id: 'cprompt', placeholder: 'Ask Claude about this repository…  (Ctrl+Enter to send)', 'aria-label': 'Prompt', value: C.prompt, oninput: e => C.prompt = e.target.value });
   const add = fn => guard(async () => { C.prompt += (C.prompt ? '\n\n' : '') + await fn(); ta.value = C.prompt; ta.focus(); });
@@ -709,10 +779,12 @@ function renderClaude() {
   const last = C.msgs.length - 1;
   put($('#claude'),
     h('div', { class: 'cl-head' }, icon('spark'), h('b', {}, 'Claude'), h('span', { class: 'chip', title: S.cur || '' }, S.cur ? base(S.cur) : 'no repository'), h('span', { class: 'sp' }),
-      ib('plus', 'New session', () => { S.sessions[S.cur] = null; C.msgs = []; renderClaude(); }), ib('x', 'Close (Esc)', toggleClaude)),
+      ib('history', 'Chat history (resume a session)', e => chatsPop(e.currentTarget)),
+      ib('plus', 'New session', () => { if (C.running) return; S.sessions[S.cur] = null; C.msgs = []; C.title = ''; renderClaude(); }), ib('x', 'Close (Esc)', toggleClaude)),
+    C.title && S.sessions[S.cur] ? h('div', { class: 'cl-title', title: C.title }, icon('history'), h('span', {}, C.title)) : null,
     h('div', { class: 'cl-presets' }, (S.cfg.presets || []).map(p => h('button', { class: 'chip-btn', disabled: !S.cur || C.running, onclick: preset(p), title: p.prompt }, icon('spark'), p.name))),
     h('div', { class: 'cl-out', id: 'clout', 'aria-live': 'polite' }, C.msgs.length ? C.msgs.map((m, i) => h('div', { class: 'msg ' + m.role + (m.err ? ' err' : '') },
-      m.role === 'user' ? clip(m.text) : h('span', { class: 'mtx' }, m.text), m.err ? h('span', { class: 'e' }, m.err) : null, C.running && i === last ? typing() : null))
+      m.role === 'user' ? clip(m.text) : h('div', { class: 'mtx md' }, md(m.text)), m.err ? h('span', { class: 'e' }, m.err) : null, C.running && i === last ? typing() : null))
       : empty('spark', 'Ask anything about this repo', 'Use a preset or add context below. Claude is read-only unless you raise its access below.')),
     h('div', { class: 'cl-input' },
       h('div', { class: 'cl-ctx' }, h('span', { class: 'hint' }, 'Add context:'),
@@ -728,14 +800,39 @@ function renderClaude() {
           : btn('Send', guard(() => runClaude(false)), { cls: 'pri', icon: 'send', disabled: !S.cur }))));
   const o = $('#clout'); o.scrollTop = o.scrollHeight;
 }
+// Saved chats of the open repo (the server records every turn); picking one shows it and the next prompt resumes that session.
+async function chatsPop(anchor) {
+  if (!S.cur) return toast('Open a repository first', 'info');
+  const C = S.claude, list = h('div', { class: 'chats' }, loading('Loading chats…'));
+  openPop(anchor, h('div', { class: 'pop-t' }, 'Chats in ' + base(S.cur)), list);
+  const fill = async () => {
+    const chats = await api('GET', '/api/claude/chats?' + q({ path: S.cur }));
+    put(list, chats.length ? chats.map(c => h('div', { class: 'chat-row' + (c.id === S.sessions[S.cur] ? ' sel' : ''), title: c.title + '\n' + fullDate(c.updated), ...press(guard(async () => {
+      if (C.running) throw new Error('Claude is still running');
+      const full = await api('GET', '/api/claude/chat?' + q({ id: c.id }));
+      S.sessions[S.cur] = full.id; C.msgs = full.msgs; C.title = full.title; if (full.perm) C.perm = full.perm;
+      closePop(); renderClaude(); $('#cprompt')?.focus();
+    })) },
+      h('div', { class: 'ct' }, h('span', { class: 'nm' }, c.title), h('span', { class: 'dim' }, rel(c.updated) + ' · ' + c.turns + (c.turns === 1 ? ' message' : ' messages'))),
+      ib('trash', 'Delete this chat', guard(async () => {
+        await api('POST', '/api/claude/chat/delete', { id: c.id });
+        if (S.sessions[S.cur] === c.id) { S.sessions[S.cur] = null; C.msgs = []; C.title = ''; renderClaude(); }
+        await fill();
+      }), 'act'))) : h('div', { class: 'dim' }, 'No saved chats for this repository yet.'));
+  };
+  await guard(fill)();
+}
 async function runClaude(fill) {
   const C = S.claude, path = S.cur; if (!C.prompt.trim() || C.running) return;
   const a = { role: 'assistant', text: '' }; let text = '';
   C.msgs.push({ role: 'user', text: C.prompt }, a); C.prompt = ''; C.running = true; renderClaude();
-  const upd = () => { const els = document.querySelectorAll('#clout .mtx'), o = $('#clout'); if (els.length) { els[els.length - 1].textContent = a.text; o.scrollTop = o.scrollHeight; } };
+  let raf = 0; // re-render markdown at most once per frame while streaming
+  const upd = () => raf ||= requestAnimationFrame(() => { raf = 0; const els = document.querySelectorAll('#clout .mtx'), o = $('#clout'); if (els.length) { put(els[els.length - 1], md(a.text)); o.scrollTop = o.scrollHeight; } });
+  if (!S.sessions[path]) C.title = C.msgs.at(-2).text.trim().split('\n')[0].slice(0, 80);
   try {
     await stream('/api/claude', { path, prompt: C.msgs.at(-2).text, sessionId: S.sessions[path] || undefined, perm: C.perm }, ev => {
-      if (ev.type === 'text') { text += ev.text; a.text += ev.text; upd(); }
+      // each assistant message is its own block: keep them apart instead of gluing sentences together
+      if (ev.type === 'text') { text += ev.text; a.text += (a.text && !a.text.endsWith('\n') ? '\n\n' : '') + ev.text; upd(); }
       else if (ev.type === 'session') S.sessions[path] = ev.id;
       else if (ev.type === 'error') { a.err = ev.message; renderClaude(); }
       else if (ev.type === 'err') logLine(ev.text, 'err');
